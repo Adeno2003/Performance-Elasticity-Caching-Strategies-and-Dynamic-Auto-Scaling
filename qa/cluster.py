@@ -20,8 +20,8 @@ def kjson(*args):
 
 
 def cluster_state():
-    hpa = kjson("hpa", "catalog")["status"]
-    metrics = hpa.get("currentMetrics", [])
+    hpa = kjson("hpa", "catalog").get("status") or {}
+    metrics = hpa.get("currentMetrics") or []
     cpu = next((m.get("resource", {}).get("current", {}).get("averageUtilization")
                 for m in metrics if m.get("resource", {}).get("name") == "cpu"), None)
     deployment = kjson("deploy", "catalog")
@@ -38,7 +38,10 @@ def ttl():
 
 
 def probe_cache():
-    pods = kjson("pods", "-l", "app=catalog")["items"]
+    pods = [p for p in kjson("pods", "-l", "app=catalog")["items"]
+            if not p["metadata"].get("deletionTimestamp") and
+            any(c.get("type") == "Ready" and c.get("status") == "True"
+                for c in p["status"].get("conditions", []))]
     assert len(pods) == 2
     pods.sort(key=lambda p:p["metadata"]["name"])
     ip1, ip2 = [p["status"]["podIP"] for p in pods]
