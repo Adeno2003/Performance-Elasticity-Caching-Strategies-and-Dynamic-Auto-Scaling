@@ -1,0 +1,25 @@
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: shelf-load
+spec:
+  backoffLimit: 0
+  activeDeadlineSeconds: 165
+  template:
+    metadata: {labels: {app: shelf-load}}
+    spec:
+      restartPolicy: Never
+      automountServiceAccountToken: false
+      securityContext: {runAsNonRoot: true, runAsUser: 65532, seccompProfile: {type: RuntimeDefault}}
+      containers:
+        - name: clients
+          image: shelf-lookup:v1
+          imagePullPolicy: IfNotPresent
+          command: ["python", "load.py"]
+          resources:
+            requests: {cpu: 25m, memory: 32Mi}
+            limits: {cpu: 150m, memory: 64Mi}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: {drop: [ALL]}

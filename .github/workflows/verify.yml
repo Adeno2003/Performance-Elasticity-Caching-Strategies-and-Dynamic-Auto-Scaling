@@ -1,0 +1,58 @@
+name: Cache and autoscaling QA
+on:
+  push:
+    paths-ignore: ['**.md']
+  pull_request:
+    paths-ignore: ['**.md']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  elasticity:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 22
+    steps:
+      - uses: actions/checkout@v4
+      - name: Start the cache and browser demo
+        run: |
+          docker compose config --quiet
+          docker compose up --build -d --wait --wait-timeout 100
+      - name: Check the browser
+        run: |
+          python3 -m venv /tmp/shelf-browser
+          /tmp/shelf-browser/bin/pip install --disable-pip-version-check playwright==1.58.0
+          /tmp/shelf-browser/bin/python qa/browser.py
+          docker compose down
+      - name: Start Minikube and enable the metrics API
+        run: |
+          minikube start -p elasticity --driver=docker --cpus=2 --memory=3200 --kubernetes-version=v1.34.0
+          minikube -p elasticity addons enable metrics-server
+          kubectl --context elasticity -n kube-system rollout status deployment/metrics-server --timeout=180s
+          kubectl --context elasticity wait --for=condition=Available apiservice/v1beta1.metrics.k8s.io --timeout=180s
+      - name: Start the two-pod application
+        run: |
+          minikube -p elasticity image load shelf-lookup:v1
+          minikube -p elasticity image load redis:7.2.17-alpine
+          kubectl --context elasticity create namespace shelf-lab
+          kubectl --context elasticity -n shelf-lab apply -f k8s/
+          kubectl --context elasticity -n shelf-lab rollout status deploy/redis --timeout=120s
+          kubectl --context elasticity -n shelf-lab rollout status deploy/catalog --timeout=120s
+      - name: Measure cache latency, expiry and CPU-driven scaling
+        run: python3 -u qa/cluster.py
+      - name: Collect cluster and application logs
+        if: always()
+        run: |
+          mkdir -p qa-output
+          if kubectl config get-contexts elasticity -o name 2>/dev/null | grep -qx elasticity; then
+            kubectl --context elasticity -n shelf-lab get deploy,hpa,svc,pods,jobs -o wide > qa-output/cluster.txt
+            kubectl --context elasticity -n shelf-lab describe hpa catalog > qa-output/hpa.txt || true
+            kubectl --context elasticity -n shelf-lab get events --sort-by=.metadata.creationTimestamp > qa-output/events.txt
+            kubectl --context elasticity -n shelf-lab logs -l app=catalog --tail=-1 --prefix > qa-output/catalog.log || true
+            kubectl --context elasticity -n shelf-lab logs deployment/redis > qa-output/redis.log || true
+            kubectl --context elasticity -n shelf-lab logs job/shelf-load > qa-output/load.log || true
+          fi
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: shelf-qa
+          path: qa-output/

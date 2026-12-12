@@ -1,0 +1,26 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Shelf lookup</title><link rel="icon" href="data:,">
+<style>
+:root{font:16px system-ui,sans-serif;color:#1d322c;background:#f4f2e7;color-scheme:light}*{box-sizing:border-box}body{margin:0}main{max-width:850px;width:91%;margin:8vh auto}header{border-bottom:2px solid #304e3a;padding-bottom:20px}h1,h2,p{margin:0}h1{font:500 clamp(3rem,8vw,5rem)/1 Georgia,serif;letter-spacing:-.06em}header p{margin-top:12px;max-width:55ch}.layout{display:grid;grid-template-columns:1fr 1.4fr;gap:20px;align-items:start;margin:25px 0}form,section{border:1px solid #c3c9b7;background:#fffdf6;padding:22px;border-radius:6px}label{display:block;font-weight:650}input,button{width:100%;font:inherit;padding:11px;margin-top:10px;border:1px solid #748579;border-radius:4px}button{background:#244d3a;color:white;cursor:pointer}button:disabled{opacity:.6}h2{font-size:1.3rem}dl{display:grid;grid-template-columns:auto 1fr;gap:9px 14px;margin-bottom:0}dt{color:#52634d}dd{margin:0;font-weight:600;overflow-wrap:anywhere}#status{color:#405347;margin-top:8px}@media(max-width:640px){.layout{grid-template-columns:1fr}main{margin:28px auto}}
+</style></head><body><main><header><h1>Shelf lookup</h1><p>Look up the same item twice to compare a fresh inventory read with a cached result.</p></header><div class="layout"><form><label for="item">Item number</label><input required type="number" id="item" min="1" max="999999999" step="1" value="42"><button>Look up item</button></form>
+<section aria-live="polite"><h2 id="name">Inventory result</h2><p id="status">Choose an item to see its shelf and stock count.</p><dl id="result"></dl></section></div></main>
+<script>
+const form=document.querySelector('form'), button=form.querySelector('button');
+const statusLine=document.querySelector('#status'), result=document.querySelector('#result');
+form.addEventListener('submit',async event=>{
+  event.preventDefault();button.disabled=true;statusLine.textContent='Looking up item…';result.replaceChildren();
+  const id=form.querySelector('input').valueAsNumber, start=performance.now();
+  try {
+    const res=await fetch('/api/data/'+id,{cache:'no-store'});
+    const data=await res.json();
+    if(!res.ok) throw new Error(data.error||'Lookup failed.');
+    const elapsed=(performance.now()-start).toFixed(1);
+    document.querySelector('#name').textContent=data.item;
+    statusLine.textContent=res.headers.get('X-Cache')+' · '+elapsed+' ms';
+    for(const [label,value] of [['Item',data.id],['Shelf',data.shelf],['On hand',data.on_hand],['Served by',res.headers.get('X-Pod')]]){
+      const dt=document.createElement('dt'),dd=document.createElement('dd');
+      dt.textContent=label;dd.textContent=value;result.append(dt,dd);
+    }
+  } catch(err){document.querySelector('#name').textContent='Inventory result';statusLine.textContent=err.message;}
+  finally{button.disabled=false;}
+});
+</script></body></html>
